@@ -62,17 +62,38 @@ final class OpenParliamentUITests: XCTestCase {
             .firstMatch
     }
 
-    /// Scrolls until a row whose label contains the text is on screen, then
-    /// taps it.
+    /// Scrolls in short steps until a row whose label contains the text sits
+    /// fully clear of the navigation bar and the floating tab bar, then taps
+    /// it. A row half under the tab bar reports itself hittable, but the tap
+    /// lands on the bar.
     @MainActor
     private func tapCell(_ app: XCUIApplication, containing text: String, file: StaticString = #filePath, line: UInt = #line) {
         let row = app.buttons.matching(NSPredicate(format: "label CONTAINS[c] %@", text)).firstMatch
-        for _ in 0..<6 {
-            if row.waitForExistence(timeout: 1.5), row.isHittable { break }
-            app.swipeUp()
+        let screen = app.windows.firstMatch.frame
+        let top = screen.minY + 150
+        let bottom = screen.maxY - 110
+
+        func isClear() -> Bool {
+            row.exists && row.isHittable && row.frame.minY >= top && row.frame.maxY <= bottom
         }
-        XCTAssertTrue(row.exists && row.isHittable, "No row containing “\(text)”", file: file, line: line)
+
+        _ = row.waitForExistence(timeout: 2)
+        for _ in 0..<12 where !isClear() {
+            let scrollDown = row.exists && row.frame.minY < top
+            scroll(app, by: scrollDown ? -0.22 : 0.22)
+        }
+        XCTAssertTrue(isClear(), "No row containing “\(text)” could be brought on screen", file: file, line: line)
         row.tap()
+    }
+
+    /// Drags the content by a fraction of the screen height: positive moves
+    /// further down the list.
+    @MainActor
+    private func scroll(_ app: XCUIApplication, by fraction: CGFloat) {
+        let window = app.windows.firstMatch
+        let start = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6))
+        let end = window.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.6 - fraction))
+        start.press(forDuration: 0.05, thenDragTo: end, withVelocity: .slow, thenHoldForDuration: 0.1)
     }
 
     @MainActor
