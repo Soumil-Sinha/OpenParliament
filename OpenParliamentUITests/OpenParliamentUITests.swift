@@ -160,8 +160,11 @@ final class OpenParliamentUITests: XCTestCase {
         XCTAssertTrue(app.navigationBars["Compare"].waitForExistence(timeout: 5))
         app.buttons["compare.second"].tap()
         tapCell(app, containing: "Iqbal Siddiqui")
-        XCTAssertTrue(element(app, containing: "Bills authored").waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, containing: "ATTENDANCE BY SESSION").waitForExistence(timeout: 5))
         snapshot(app, "15-compare")
+        app.swipeUp()
+        XCTAssertTrue(element(app, containing: "Bills authored").waitForExistence(timeout: 5))
+        snapshot(app, "15b-compare-table")
     }
 
     @MainActor
@@ -172,14 +175,15 @@ final class OpenParliamentUITests: XCTestCase {
         snapshot(app, "16-bills")
 
         tapCell(app, containing: "Platform Workers Social Security Bill")
-        let follow = app.buttons["bill.follow"]
+        // Inside a List row the button may surface as a cell, so match any
+        // element type by identifier.
+        let follow = app.descendants(matching: .any)["bill.follow"]
         XCTAssertTrue(follow.waitForExistence(timeout: 5))
         snapshot(app, "17-bill-detail")
-        if follow.label == "Follow this bill" {
+        if !element(app, containing: "Following this bill").exists {
             follow.tap()
         }
-        let following = app.buttons.matching(NSPredicate(format: "label == %@", "Following this bill")).firstMatch
-        XCTAssertTrue(following.waitForExistence(timeout: 5))
+        XCTAssertTrue(element(app, containing: "Following this bill").waitForExistence(timeout: 5))
         app.swipeUp()
         snapshot(app, "18-bill-sponsors-debate")
         app.swipeUp()

@@ -22,7 +22,7 @@ jobs:
     runs-on: ubuntu-latest
     container: swift:6.2
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Generate db/seed.sql
         run: sh Server/tools/generate-seed.sh
@@ -39,7 +39,7 @@ jobs:
             echo "::warning title=Seed regenerated::db/seed.sql differs from the fixtures; the publish job will commit it."
           fi
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         with:
           name: seed
           path: Server/db/seed.sql
@@ -68,16 +68,16 @@ jobs:
       run:
         working-directory: Server
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: seed
           path: Server/db
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v5
         with:
-          node-version: 20
+          node-version: 22
           cache: npm
           cache-dependency-path: Server/package-lock.json
 
@@ -114,7 +114,7 @@ jobs:
     runs-on: macos-26
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Toolchain
         run: |
@@ -164,19 +164,28 @@ jobs:
           xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path build/attachments || exit 0
           mkdir -p build/screenshots
           python3 - <<'PY'
-          import json, os, shutil
+          import json, os, re, shutil
           root = "build/attachments"
           manifest = json.load(open(os.path.join(root, "manifest.json")))
           for test in manifest:
-              for item in test.get("attachments", []):
-                  name = item.get("suggestedHumanReadableName", item["exportedFileName"])
-                  base = name.split("_")[0] if name[:2].isdigit() else os.path.splitext(name)[0]
-                  ext = os.path.splitext(item["exportedFileName"])[1] or ".png"
-                  shutil.copy(os.path.join(root, item["exportedFileName"]), f"build/screenshots/{base}{ext}")
-          print("\n".join(sorted(os.listdir("build/screenshots"))))
+              test_name = re.sub(r"[^A-Za-z0-9]+", "-", test.get("testIdentifier", "test")).strip("-")
+              for index, item in enumerate(test.get("attachments", [])):
+                  exported = item["exportedFileName"]
+                  ext = os.path.splitext(exported)[1].lower()
+                  if ext not in (".png", ".jpg", ".jpeg", ".heic"):
+                      continue   # skip debug descriptions and other text attachments
+                  name = item.get("suggestedHumanReadableName", exported)
+                  if name[:2].isdigit():
+                      base = name.split("_")[0]
+                  else:
+                      base = f"failure-{test_name}-{index}"
+                  base = re.sub(r'[^A-Za-z0-9._-]+', "-", base)
+                  shutil.copy(os.path.join(root, exported), f"build/screenshots/{base}{ext}")
+          for exported_name in sorted(os.listdir("build/screenshots")):
+              print(exported_name)
           PY
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v6
         if: always()
         with:
           name: screenshots
@@ -191,16 +200,19 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         with:
           ref: ${{ github.ref }}
 
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v7
         with:
           name: seed
           path: Server/db
 
-      - uses: actions/download-artifact@v4
+      - name: Clear previous screenshots
+        run: rm -rf Docs/screenshots/app
+
+      - uses: actions/download-artifact@v7
         continue-on-error: true
         with:
           name: screenshots
