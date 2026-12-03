@@ -12,6 +12,22 @@ enum House: String, CaseIterable, Hashable, Identifiable {
     case rajyaSabha = "Rajya Sabha"
 
     var id: String { rawValue }
+
+    var abbreviation: String {
+        switch self {
+        case .lokSabha: "LS"
+        case .rajyaSabha: "RS"
+        }
+    }
+
+    var explanation: String {
+        switch self {
+        case .lokSabha:
+            "The directly elected lower House. Each member represents one constituency."
+        case .rajyaSabha:
+            "The upper House, elected by state legislative assemblies. Each member represents a state."
+        }
+    }
 }
 
 enum Party: String, CaseIterable, Hashable, Identifiable {
@@ -32,4 +48,7 @@ enum Party: String, CaseIterable, Hashable, Identifiable {
         case .independent: "IND"
         }
     }
+
+    /// Independents are grouped for counting but are not a party.
+    var isParty: Bool { self != .independent }
 }

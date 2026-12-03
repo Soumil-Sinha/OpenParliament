@@ -7,6 +7,13 @@ import SwiftUI
 
 struct RootTabView: View {
     @Environment(ParliamentStore.self) private var store
+    @AppStorage(Appearance.storageKey) private var appearance: Appearance = .system
+    @AppStorage(WelcomeView.seenKey) private var hasSeenWelcome = false
+    @State private var selection: Tab = .overview
+
+    enum Tab: Hashable {
+        case overview, mps, bills, budget, following
+    }
 
     var body: some View {
         Group {
@@ -19,9 +26,22 @@ struct RootTabView: View {
                     .foregroundStyle(.secondary)
             }
         }
+        .preferredColorScheme(appearance.colorScheme)
         .task {
+            store.onStageUpdates = { updates in StageAlerts.post(updates) }
             if store.phase == .idle { await store.load() }
         }
+        .sheet(isPresented: welcomeBinding) {
+            WelcomeView()
+        }
+    }
+
+    /// The welcome appears once there is something behind it to explore.
+    private var welcomeBinding: Binding<Bool> {
+        Binding(
+            get: { store.hasContent && !hasSeenWelcome },
+            set: { isPresented in if !isPresented { hasSeenWelcome = true } }
+        )
     }
 
     /// The banner sits above the tab view rather than in a safe-area inset, so
@@ -34,27 +54,37 @@ struct RootTabView: View {
     }
 
     private var tabView: some View {
-        TabView {
+        TabView(selection: $selection) {
+            OverviewView()
+                .tabItem {
+                    Label("Overview", systemImage: "building.columns")
+                }
+                .tag(Tab.overview)
+
             MPListView()
                 .tabItem {
                     Label("MPs", systemImage: "person.2")
                 }
+                .tag(Tab.mps)
 
             BillListView()
                 .tabItem {
                     Label("Bills", systemImage: "doc.plaintext")
                 }
+                .tag(Tab.bills)
 
             BudgetListView()
                 .tabItem {
                     Label("Budget", systemImage: "chart.bar")
                 }
+                .tag(Tab.budget)
 
             FollowingListView()
                 .tabItem {
                     Label("Following", systemImage: "bell")
                 }
-                .badge(store.followedBillIDs.count)
+                .tag(Tab.following)
+                .badge(store.stageUpdates.isEmpty ? store.followedBillIDs.count : store.stageUpdates.count)
         }
         .tint(Theme.accent)
     }
@@ -91,9 +121,11 @@ struct RootTabView: View {
                     Task { await store.load() }
                 }
                 .buttonStyle(AccentButtonStyle())
+                .accessibilityIdentifier("unavailable.retry")
 
                 Button("Use offline data", action: store.useBundledData)
                     .buttonStyle(AccentButtonStyle(prominent: false))
+                    .accessibilityIdentifier("unavailable.offline")
             }
             .frame(width: 240)
         }

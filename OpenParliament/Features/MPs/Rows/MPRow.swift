@@ -11,7 +11,7 @@ struct MPRow: View {
 
     var body: some View {
         HStack(spacing: 13) {
-            AvatarView(size: 38)
+            AvatarView(mp: mp, size: 38)
 
             VStack(alignment: .leading, spacing: 2) {
                 Text(mp.name)

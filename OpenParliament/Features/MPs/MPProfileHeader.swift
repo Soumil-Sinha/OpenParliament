@@ -11,7 +11,7 @@ struct MPProfileHeader: View {
 
     var body: some View {
         HStack(alignment: .top, spacing: 16) {
-            AvatarView(size: 64)
+            AvatarView(mp: mp, size: 64)
 
             VStack(alignment: .leading, spacing: 5) {
                 Text(mp.name)

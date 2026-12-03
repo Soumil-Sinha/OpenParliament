@@ -5,10 +5,21 @@
 
 import SwiftUI
 
-/// A bill a member is on the record for, with the capacity they acted in.
+/// A bill a member is on the record for, with every capacity they acted in.
 struct BillEngagementRow: View {
     let bill: Bill
-    let role: EngagementRole
+    let roles: [EngagementRole]
+
+    init(bill: Bill, roles: [EngagementRole]) {
+        self.bill = bill
+        self.roles = roles
+    }
+
+    init(bill: Bill, role: EngagementRole) {
+        self.init(bill: bill, roles: [role])
+    }
+
+    private var isAuthor: Bool { roles.contains { $0.isAuthorship } }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
@@ -19,9 +30,9 @@ struct BillEngagementRow: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 6) {
-                Text(role.rawValue)
+                Text(roles.map(\.rawValue).joined(separator: " · "))
                     .font(.caption)
-                    .fontWeight(role.isAuthorship ? .medium : .regular)
+                    .fontWeight(isAuthor ? .medium : .regular)
                     .foregroundStyle(.secondary)
                 Text("·")
                     .font(.caption)
@@ -38,7 +49,7 @@ struct BillEngagementRow: View {
 #Preview {
     List {
         BillEngagementRow(bill: SampleData.bills[2], role: .sponsor)
-        BillEngagementRow(bill: SampleData.bills[0], role: .committeeMember)
+        BillEngagementRow(bill: SampleData.bills[1], roles: [.committeeMember, .debated])
     }
     .listStyle(.plain)
 }

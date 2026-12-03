@@ -56,6 +56,19 @@ struct BudgetScheme: Identifiable, Hashable {
         totalAllocation > 0 ? (totalActual / totalAllocation) * 100 : 0
     }
 
+    var latestYear: FiscalYearSpend? { years.last }
+
+    /// "2021–22 to 2025–26", or a single year's label.
+    var periodLine: String {
+        guard let first = years.first, let last = years.last else { return "No years recorded" }
+        return first == last ? first.fullLabel : "\(first.fullLabel) to \(last.fullLabel)"
+    }
+
+    /// "5 years"
+    var yearsCaption: String {
+        years.count == 1 ? "1 year" : "\(years.count) years"
+    }
+
     var spendPoints: [SpendPoint] {
         years.flatMap { year in
             [
@@ -63,5 +76,24 @@ struct BudgetScheme: Identifiable, Hashable {
                 SpendPoint(yearLabel: year.label, series: .actual, amount: year.actual)
             ]
         }
+    }
+
+    func matches(_ term: String) -> Bool {
+        name.localizedCaseInsensitiveContains(term)
+            || sector.localizedCaseInsensitiveContains(term)
+            || ministry.localizedCaseInsensitiveContains(term)
+            || summary.localizedCaseInsensitiveContains(term)
+    }
+
+    var shareText: String {
+        [
+            name,
+            "\(sector) · \(ministry)",
+            "",
+            "Allocated \(totalAllocation.croreFormatted), spent \(totalActual.croreFormatted) (\(utilisation.percentWhole) utilised), \(periodLine).",
+            cagFinding.map { "\nAudit: \($0.note) (\($0.reference))" } ?? "",
+            "",
+            "Shared from OpenParliament (illustrative dataset)."
+        ].joined(separator: "\n")
     }
 }

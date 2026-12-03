@@ -13,6 +13,7 @@ import * as bills from './repositories/bills.js';
 import * as schemes from './repositories/schemes.js';
 import * as speeches from './repositories/speeches.js';
 import * as follows from './repositories/follows.js';
+import * as search from './repositories/search.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -61,6 +62,14 @@ export const router = new Router()
         mpID: searchParams.get('mp'),
         billID: searchParams.get('bill'),
     })])
+
+    // Full-text search over speeches and bills; name match over members and schemes.
+    .get('/api/search', async ({ searchParams }) => {
+        const term = (searchParams.get('q') ?? '').trim();
+        if (term.length < 2) throw new HTTPError(400, 'Query parameter q must be at least 2 characters');
+        if (term.length > 200) throw new HTTPError(400, 'Query parameter q is too long');
+        return [200, await search.search(term)];
+    })
 
     .get('/api/follows', async ({ request }) => [200, await follows.listFollows(deviceID(request))])
 

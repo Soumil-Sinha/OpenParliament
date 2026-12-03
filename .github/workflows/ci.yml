@@ -1,0 +1,220 @@
+name: CI
+
+# seed    — compiles the app's Swift fixtures on Linux and regenerates db/seed.sql
+# server  — loads that seed into PostgreSQL and runs the API's end-to-end tests
+# ios     — builds the app and runs its unit and UI tests on an iOS simulator
+# publish — on feature branches, commits the regenerated seed and the UI test
+#           screenshots back to the branch, so both stay in step with the code
+
+on:
+  push:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  seed:
+    name: Seed from Swift fixtures
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate db/seed.sql
+        run: sh Server/tools/generate-seed.sh
+
+      - name: Compare with the committed seed
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if git diff --quiet -- Server/db/seed.sql; then
+            echo "::notice title=Seed::db/seed.sql matches the Swift fixtures."
+          elif [ "$GITHUB_REF" = "refs/heads/main" ]; then
+            echo "::error title=Seed out of date::Run Server/tools/generate-seed.sh and commit db/seed.sql."
+            exit 1
+          else
+            echo "::warning title=Seed regenerated::db/seed.sql differs from the fixtures; the publish job will commit it."
+          fi
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: seed
+          path: Server/db/seed.sql
+
+  server:
+    name: API tests (PostgreSQL)
+    runs-on: ubuntu-latest
+    needs: seed
+    services:
+      postgres:
+        image: postgres:15
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      PGHOST: localhost
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      PGDATABASE: openparliament
+    defaults:
+      run:
+        working-directory: Server
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: seed
+          path: Server/db
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: Server/package-lock.json
+
+      - run: npm ci
+
+      - name: Create schema and load seed
+        run: npm run db:setup
+
+      - name: Start the API
+        run: |
+          npm start > server.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            curl -sf http://localhost:8080/api/health && exit 0
+            sleep 1
+          done
+          cat server.log
+          exit 1
+
+      - name: Run end-to-end tests
+        run: |
+          if npm test > test-output.txt 2>&1; then
+            summary=$(grep -E '^# (tests|pass|fail)' test-output.txt | tr '\n' ' ')
+            echo "::notice title=API tests passed::$summary"
+          else
+            details=$(grep -E '^not ok|AssertionError|expected|actual|Error:' test-output.txt | head -40 | sed ':a;N;$!ba;s/\n/%0A/g')
+            echo "::error title=API tests failed::$details"
+            cat test-output.txt
+            cat server.log
+            exit 1
+          fi
+
+  ios:
+    name: iOS build, unit and UI tests
+    runs-on: macos-26
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Toolchain
+        run: |
+          xcodebuild -version
+          command -v xcbeautify >/dev/null || brew install xcbeautify
+
+      - name: Pick a simulator
+        id: sim
+        run: |
+          udid=$(xcrun simctl list devices available -j | python3 -c '
+          import json, sys
+          data = json.load(sys.stdin)["devices"]
+          runtimes = sorted((r for r in data if "iOS" in r), key=lambda r: [int(p) for p in r.split("iOS-")[-1].split("-")], reverse=True)
+          for runtime in runtimes:
+              phones = [d for d in data[runtime] if d["name"].startswith("iPhone")]
+              preferred = [d for d in phones if "Pro" in d["name"] and "Max" not in d["name"]] or phones
+              if preferred:
+                  print(preferred[0]["udid"]); break
+          ')
+          echo "udid=$udid" >> "$GITHUB_OUTPUT"
+          xcrun simctl list devices | grep "$udid"
+          xcrun simctl boot "$udid" || true
+
+      - name: Build and test
+        run: |
+          set -o pipefail
+          xcodebuild test \
+            -project OpenParliament.xcodeproj \
+            -scheme OpenParliament \
+            -destination "id=${{ steps.sim.outputs.udid }}" \
+            -resultBundlePath build/TestResults.xcresult \
+            CODE_SIGNING_ALLOWED=NO \
+            2>&1 | xcbeautify --renderer github-actions
+
+      - name: Summarise results
+        if: always()
+        run: |
+          if [ -d build/TestResults.xcresult ]; then
+            summary=$(xcrun xcresulttool get test-results summary --path build/TestResults.xcresult --compact 2>/dev/null               | python3 -c 'import json,sys; d=json.load(sys.stdin); print("%s: %s passed, %s failed, %s skipped of %s" % (d.get("result"), d.get("passedTests"), d.get("failedTests"), d.get("skippedTests"), d.get("totalTestCount")))' || true)
+            echo "::notice title=iOS tests::$summary"
+          fi
+
+      - name: Export screenshots
+        if: always()
+        run: |
+          [ -d build/TestResults.xcresult ] || exit 0
+          xcrun xcresulttool export attachments --path build/TestResults.xcresult --output-path build/attachments || exit 0
+          mkdir -p build/screenshots
+          python3 - <<'PY'
+          import json, os, shutil
+          root = "build/attachments"
+          manifest = json.load(open(os.path.join(root, "manifest.json")))
+          for test in manifest:
+              for item in test.get("attachments", []):
+                  name = item.get("suggestedHumanReadableName", item["exportedFileName"])
+                  base = name.split("_")[0] if name[:2].isdigit() else os.path.splitext(name)[0]
+                  ext = os.path.splitext(item["exportedFileName"])[1] or ".png"
+                  shutil.copy(os.path.join(root, item["exportedFileName"]), f"build/screenshots/{base}{ext}")
+          print("\n".join(sorted(os.listdir("build/screenshots"))))
+          PY
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: screenshots
+          path: build/screenshots
+          if-no-files-found: ignore
+
+  publish:
+    name: Commit seed and screenshots to branch
+    runs-on: ubuntu-latest
+    needs: [seed, server, ios]
+    if: always() && github.event_name == 'push' && github.ref != 'refs/heads/main' && needs.seed.result == 'success'
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.ref }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: seed
+          path: Server/db
+
+      - uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: screenshots
+          path: Docs/screenshots/app
+
+      - name: Commit if anything changed
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add Server/db/seed.sql Docs/screenshots/app 2>/dev/null || git add Server/db/seed.sql
+          if git diff --cached --quiet; then
+            echo "::notice title=Publish::Nothing to commit."
+          else
+            git commit -m "Regenerate seed.sql and app screenshots from CI"
+            git push
+            echo "::notice title=Publish::Committed $(git diff --stat HEAD~1 | tail -1)"
+          fi

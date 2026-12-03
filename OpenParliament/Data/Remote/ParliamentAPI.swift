@@ -7,6 +7,9 @@
 //
 
 import Foundation
+#if canImport(FoundationNetworking)
+import FoundationNetworking   // URLSession on Linux, for the seed and contract tools
+#endif
 
 struct ParliamentAPI {
 
@@ -45,6 +48,11 @@ struct ParliamentAPI {
     func followedBillIDs() async throws -> [String] {
         let follows: [FollowDTO] = try await send("GET", "api/follows")
         return follows.map(\.billID)
+    }
+
+    /// Followers per bill across every device, keyed by bill ID.
+    func followerCounts() async throws -> [String: Int] {
+        try await send("GET", "api/stats/followers")
     }
 
     // MARK: - Writes

@@ -5,14 +5,17 @@
 
 import SwiftUI
 
-/// One intervention: topic, a line of what was said, and when.
+/// One intervention: topic, a line of what was said, and when. Pass
+/// `speakerName` where the member isn't obvious from the screen (a bill's
+/// debate, search results) and `billTitle` where the bill isn't.
 struct SpeechRow: View {
     let speech: Speech
-    var isOnBill: Bool = false
+    var speakerName: String? = nil
+    var billTitle: String? = nil
 
     var body: some View {
         VStack(alignment: .leading, spacing: 5) {
-            Text(speech.topic)
+            Text(speech.headline)
                 .font(.subheadline)
                 .fontWeight(.medium)
                 .foregroundStyle(.primary)
@@ -25,18 +28,22 @@ struct SpeechRow: View {
                 .fixedSize(horizontal: false, vertical: true)
 
             HStack(spacing: 6) {
+                if let speakerName {
+                    Text(speakerName)
+                        .fontWeight(.medium)
+                    Text("·")
+                }
                 Text(speech.date.mediumDay)
                     .monospacedDigit()
                 Text("·")
                 Text("\(speech.durationMinutes) min")
                     .monospacedDigit()
-                if isOnBill {
-                    Text("·")
-                    Text("On a bill")
-                }
+                Text("·")
+                Text(billTitle == nil ? speech.kind.rawValue : "On a bill")
             }
             .font(.caption2)
             .foregroundStyle(.tertiary)
+            .lineLimit(1)
         }
         .padding(.vertical, 4)
     }
@@ -44,8 +51,9 @@ struct SpeechRow: View {
 
 #Preview {
     List {
-        SpeechRow(speech: SampleData.speeches[0], isOnBill: true)
-        SpeechRow(speech: SampleData.speeches[14])
+        SpeechRow(speech: SampleData.speeches[0], billTitle: SampleData.bills[2].title)
+        SpeechRow(speech: SampleData.speeches[2], speakerName: "Ananya Raghavan")
+        SpeechRow(speech: SampleData.speeches.last!)
     }
     .listStyle(.plain)
 }

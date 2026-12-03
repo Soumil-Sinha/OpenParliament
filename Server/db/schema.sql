@@ -5,6 +5,9 @@
 -- key. Derived figures (mean attendance, utilisation, totals) are never
 -- stored; they are computed in the views at the bottom of this file.
 --
+-- Speeches and bills carry a generated tsvector column with a GIN index, so
+-- /api/search can rank full-text matches inside PostgreSQL.
+--
 -- Run with:  psql -d openparliament -f db/schema.sql
 
 BEGIN;
@@ -77,8 +80,14 @@ CREATE TABLE bills (
     house        house_name NOT NULL,
     ministry_id  INTEGER NOT NULL REFERENCES ministries (id),
     stage        bill_stage NOT NULL,
-    summary      TEXT NOT NULL
+    summary      TEXT NOT NULL,
+    -- Full-text index over what the bill is and does.
+    search_document  TSVECTOR GENERATED ALWAYS AS (
+        to_tsvector('english', title || ' ' || summary)
+    ) STORED
 );
+
+CREATE INDEX bills_search_idx ON bills USING GIN (search_document);
 
 CREATE TABLE bill_key_points (
     bill_id   TEXT NOT NULL REFERENCES bills (id) ON DELETE CASCADE,
@@ -112,11 +121,16 @@ CREATE TABLE speeches (
     topic             TEXT NOT NULL,
     spoken_on         DATE NOT NULL,
     duration_minutes  INTEGER NOT NULL CHECK (duration_minutes > 0),
-    excerpt           TEXT NOT NULL
+    excerpt           TEXT NOT NULL,
+    -- Full-text index over the topic and what was said.
+    search_document   TSVECTOR GENERATED ALWAYS AS (
+        to_tsvector('english', topic || ' ' || excerpt)
+    ) STORED
 );
 
 CREATE INDEX speeches_mp_idx ON speeches (mp_id, spoken_on DESC);
 CREATE INDEX speeches_bill_idx ON speeches (bill_id, spoken_on DESC);
+CREATE INDEX speeches_search_idx ON speeches USING GIN (search_document);
 
 -- MARK: - Budget
 

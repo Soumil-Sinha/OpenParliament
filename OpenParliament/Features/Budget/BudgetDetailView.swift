@@ -22,6 +22,13 @@ struct BudgetDetailView: View {
         .listStyle(.plain)
         .navigationTitle("Scheme")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: scheme.shareText) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
     }
 
     // MARK: - Sections
@@ -62,7 +69,7 @@ struct BudgetDetailView: View {
                 StatTile(
                     value: scheme.totalAllocation.croreFormatted,
                     label: "Allocated",
-                    caption: "4 years"
+                    caption: scheme.yearsCaption
                 )
                 StatTile(
                     value: scheme.totalActual.croreFormatted,
@@ -84,7 +91,7 @@ struct BudgetDetailView: View {
         } header: {
             SectionHeader("Allocation vs expenditure")
         } footer: {
-            Text("Figures in ₹ crore, as per budget documents and appropriation accounts.")
+            Text("Figures in ₹ crore, \(scheme.periodLine), as per budget documents and appropriation accounts.")
                 .font(.caption2)
                 .foregroundStyle(.secondary)
                 .padding(.bottom, 8)
@@ -139,6 +146,11 @@ struct BudgetDetailView: View {
                                 Text(bill.stage.title)
                                 Text("·")
                                 Text(bill.billNumber)
+                                if let sponsor = store.sponsor(ofBill: bill.id) {
+                                    Text("·")
+                                    Text(sponsor.name)
+                                        .lineLimit(1)
+                                }
                             }
                             .font(.caption)
                             .foregroundStyle(.secondary)

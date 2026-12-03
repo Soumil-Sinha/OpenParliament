@@ -13,7 +13,7 @@ struct MemberLine: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            AvatarView(size: 32)
+            AvatarView(mp: mp, size: 32)
             VStack(alignment: .leading, spacing: 2) {
                 Text(mp.name)
                     .font(.subheadline)

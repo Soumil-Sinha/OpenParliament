@@ -12,6 +12,8 @@ struct BillDetailView: View {
     private var interventions: [Speech] { store.interventions(onBill: bill.id) }
     private var speakers: [MP] { store.speakers(onBill: bill.id) }
     private var linkedSchemes: [BudgetScheme] { store.linkedSchemes(for: bill) }
+    private var sponsors: [BillParticipant] { store.sponsorsAndCommittee(forBill: bill.id) }
+    private var committee: Committee? { store.committee(for: bill) }
 
     var body: some View {
         List {
@@ -19,12 +21,21 @@ struct BillDetailView: View {
             stageSection
             summarySection
             progressSection
+            sponsorsSection
             speakersSection
+            debateSection
             linkedBudgetSection
         }
         .listStyle(.plain)
         .navigationTitle("Bill")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                ShareLink(item: bill.shareText) {
+                    Label("Share", systemImage: "square.and.arrow.up")
+                }
+            }
+        }
     }
 
     // MARK: - Sections
@@ -48,12 +59,18 @@ struct BillDetailView: View {
             }
             .padding(.top, 4)
             .listRowSeparator(.hidden)
+
+            if let update = store.update(for: bill) {
+                StatusBanner(systemImage: "arrow.forward.circle", message: "Since you last looked: \(update.summary.lowercasedFirst)")
+                    .clipShape(RoundedRectangle(cornerRadius: Theme.Metrics.corner, style: .continuous))
+                    .listRowSeparator(.hidden)
+            }
         }
     }
 
     private var stageSection: some View {
         Section {
-            BillStageCard(stage: bill.stage, isFollowing: isFollowing)
+            BillStageCard(stage: bill.stage, isFollowing: isFollowing, followers: store.followerCount(for: bill))
                 .listRowSeparator(.hidden)
         } header: {
             SectionHeader("Stage")
@@ -87,8 +104,40 @@ struct BillDetailView: View {
             ForEach(bill.stageHistory) { event in
                 StageEventRow(event: event)
             }
+            if let committee {
+                NavigationLink(value: committee) {
+                    HStack(spacing: 10) {
+                        Image(systemName: "person.crop.rectangle.stack")
+                            .foregroundStyle(.secondary)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Examined by")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                            Text(committee.name)
+                                .font(.subheadline)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    .padding(.vertical, 2)
+                }
+            }
         } header: {
             SectionHeader("Progress")
+        }
+    }
+
+    @ViewBuilder
+    private var sponsorsSection: some View {
+        if !sponsors.isEmpty {
+            Section {
+                ForEach(sponsors) { item in
+                    NavigationLink(value: item.mp) {
+                        MemberLine(mp: item.mp, trailingNote: item.role.rawValue)
+                    }
+                }
+            } header: {
+                SectionHeader("Sponsors and committee members")
+            }
         }
     }
 
@@ -114,6 +163,21 @@ struct BillDetailView: View {
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .padding(.vertical, 8)
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var debateSection: some View {
+        if !interventions.isEmpty {
+            Section {
+                ForEach(interventions) { speech in
+                    NavigationLink(value: speech) {
+                        SpeechRow(speech: speech, speakerName: store.mp(id: speech.mpID)?.name)
+                    }
+                }
+            } header: {
+                SectionHeader("From the debate")
             }
         }
     }
@@ -155,6 +219,11 @@ struct BillDetailView: View {
         let count = interventions.filter { $0.mpID == mp.id }.count
         return count == 1 ? "1 speech" : "\(count) speeches"
     }
+}
+
+private extension String {
+    /// "Moved from…" → "moved from…", for use mid-sentence.
+    var lowercasedFirst: String { prefix(1).lowercased() + dropFirst() }
 }
 
 #Preview("Passed") {
