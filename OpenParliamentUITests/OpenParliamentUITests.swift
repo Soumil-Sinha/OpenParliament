@@ -160,6 +160,9 @@ final class OpenParliamentUITests: XCTestCase {
         XCTAssertTrue(search.waitForExistence(timeout: 5))
         search.tap()
         search.typeText("water")
+        if app.keyboards.buttons["search"].exists {
+            app.keyboards.buttons["search"].tap()   // submit, so the keyboard closes
+        }
         XCTAssertTrue(element(app, containing: "National Water Security and River Rejuvenation Bill").waitForExistence(timeout: 5))
         snapshot(app, "11-search")
     }
